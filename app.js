@@ -7,54 +7,110 @@ if (tg) {
     tg.setHeaderColor('secondary_bg_color');
 }
 
-// ---------- Константы ----------
-const SYMBOLS = ['7️⃣', '💎', '🔔', '🍒', '🍋', '🍇'];
-// Веса вероятности (больше — чаще выпадает)
-const WEIGHTS = { '7️⃣': 2, '💎': 4, '🔔': 8, '🍒': 15, '🍋': 20, '🍇': 25 };
-const WEIGHTED_POOL = SYMBOLS.flatMap(s => Array(WEIGHTS[s]).fill(s));
-
-const PAYOUTS = {
-    '7️⃣': 50,
-    '💎': 20,
-    '🔔': 10,
-    '🍒': 5,
-    '🍋': 4,
-    '🍇': 3,
+// ==================== КОНСТАНТЫ ====================
+const THEMES = {
+    classic: {
+        symbols: ['7️⃣', '💎', '🔔', '🍒', '🍋', '🍇'],
+        weights: { '7️⃣': 2, '💎': 4, '🔔': 8, '🍒': 15, '🍋': 20, '🍇': 25 },
+        payouts: { '7️⃣': 50, '💎': 20, '🔔': 10, '🍒': 5, '🍋': 4, '🍇': 3 },
+        special: '🍒', // символ, дающий бонус за 2 штуки
+    },
+    egypt: {
+        symbols: ['🏺', '🐫', '🦂', '👁️', '🌞', '⚱️'],
+        weights: { '🏺': 2, '🐫': 4, '🦂': 8, '👁️': 15, '🌞': 20, '⚱️': 25 },
+        payouts: { '🏺': 50, '🐫': 20, '🦂': 10, '👁️': 5, '🌞': 4, '⚱️': 3 },
+        special: '👁️',
+    },
+    space: {
+        symbols: ['🌌', '🚀', '👽', '⭐', '🪐', '☄️'],
+        weights: { '🌌': 2, '🚀': 4, '👽': 8, '⭐': 15, '🪐': 20, '☄️': 25 },
+        payouts: { '🌌': 50, '🚀': 20, '👽': 10, '⭐': 5, '🪐': 4, '☄️': 3 },
+        special: '⭐',
+    },
 };
 
 const START_BALANCE = 1000;
 const MIN_BET = 10;
 const MAX_BET = 500;
 const BET_STEP = 10;
+const JACKPOT_START = 10000;
+const JACKPOT_CONTRIBUTION = 0.05; // 5% от ставки идёт в джекпот
+const BONUS_AMOUNT = 500;
+const BONUS_COOLDOWN = 24 * 60 * 60 * 1000; // 24 часа
 
-// Символы для анимации (случайные подмешиваются во время вращения)
-const ANIM_SYMBOLS = SYMBOLS;
-
-// ---------- Состояние ----------
+// ==================== СОСТОЯНИЕ ====================
 let balance = START_BALANCE;
 let bet = MIN_BET;
+let jackpot = JACKPOT_START;
+let currentTheme = 'classic';
 let spinning = false;
-let reelResults = [0, 0, 0];
+let autoSpinLeft = 0;
+let history = [];
+let lastBonusClaim = 0;
 
-// ---------- DOM ----------
-const balanceEl = document.getElementById('balance');
-const betEl = document.getElementById('bet');
-const spinBtn = document.getElementById('spinBtn');
-const spinText = document.getElementById('spinText');
-const betMinus = document.getElementById('betMinus');
-const betPlus = document.getElementById('betPlus');
-const messageEl = document.getElementById('message');
-const brokeModal = document.getElementById('brokeModal');
-const refillBtn = document.getElementById('refillBtn');
+// ==================== DOM ====================
+const $ = id => document.getElementById(id);
+const balanceEl = $('balance');
+const jackpotEl = $('jackpot');
+const betEl = $('bet');
+const spinBtn = $('spinBtn');
+const spinText = $('spinText');
+const betMinus = $('betMinus');
+const betPlus = $('betPlus');
+const messageEl = $('message');
+const brokeModal = $('brokeModal');
+const refillBtn = $('refillBtn');
+const historyList = $('historyList');
+const leadersList = $('leadersList');
+const confettiCanvas = $('confetti');
 
-const reels = [
-    document.getElementById('reel0'),
-    document.getElementById('reel1'),
-    document.getElementById('reel2'),
-];
-const strips = reels.map(r => r.querySelector('.reel-strip'));
+const reels = document.querySelectorAll('.reel');
+const strips = [...document.querySelectorAll('.reel-strip')];
 
-// ---------- Хаптика ----------
+// ==================== ЗВУК (Web Audio API) ====================
+let audioCtx = null;
+
+function initAudio() {
+    if (!audioCtx) {
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+}
+
+function playTone(freq, duration = 0.1, type = 'sine', volume = 0.15) {
+    try {
+        initAudio();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        gain.gain.setValueAtTime(volume, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+    } catch (e) {}
+}
+
+const sounds = {
+    click: () => playTone(800, 0.05, 'square', 0.1),
+    spinStart: () => playTone(400, 0.2, 'sawtooth', 0.1),
+    reelStop: () => playTone(600, 0.08, 'sine', 0.15),
+    win: () => {
+        playTone(523, 0.15);
+        setTimeout(() => playTone(659, 0.15), 100);
+        setTimeout(() => playTone(784, 0.25), 200);
+    },
+    lose: () => playTone(200, 0.3, 'sine', 0.1),
+    jackpot: () => {
+        [523, 659, 784, 1047, 1319].forEach((f, i) => {
+            setTimeout(() => playTone(f, 0.2, 'sine', 0.2), i * 80);
+        });
+    },
+};
+
+// ==================== ХАПТИКА ====================
 function haptic(type = 'light') {
     if (!tg?.HapticFeedback) return;
     if (type === 'success') tg.HapticFeedback.notificationOccurred('success');
@@ -62,198 +118,159 @@ function haptic(type = 'light') {
     else tg.HapticFeedback.impactOccurred(type);
 }
 
-// ---------- Сохранение баланса (CloudStorage + localStorage) ----------
-function saveBalance() {
-    const data = String(balance);
-    if (tg?.CloudStorage) {
-        tg.CloudStorage.setItem('slots_balance', data, () => {});
-    }
-    try { localStorage.setItem('slots_balance', data); } catch (e) {}
-}
-
-function loadBalance() {
+// ==================== CLOUD STORAGE ====================
+function cloudGet(key, fallback) {
     return new Promise(resolve => {
         if (tg?.CloudStorage) {
-            tg.CloudStorage.getItem('slots_balance', (err, value) => {
-                if (!err && value && !isNaN(+value)) return resolve(+value);
-                const local = localStorage.getItem('slots_balance');
-                resolve(local && !isNaN(+local) ? +local : START_BALANCE);
+            tg.CloudStorage.getItem(key, (err, value) => {
+                if (!err && value !== '' && value != null) {
+                    try { resolve(JSON.parse(value)); return; } catch (e) {}
+                }
+                try {
+                    const local = localStorage.getItem(key);
+                    resolve(local ? JSON.parse(local) : fallback);
+                } catch (e) {
+                    resolve(fallback);
+                }
             });
         } else {
-            const local = localStorage.getItem('slots_balance');
-            resolve(local && !isNaN(+local) ? +local : START_BALANCE);
+            try {
+                const local = localStorage.getItem(key);
+                resolve(local ? JSON.parse(local) : fallback);
+            } catch (e) {
+                resolve(fallback);
+            }
         }
     });
 }
 
-// ---------- Взвешенный случайный символ ----------
-function randomSymbol() {
-    return WEIGHTED_POOL[Math.floor(Math.random() * WEIGHTED_POOL.length)];
+function cloudSet(key, value) {
+    const str = JSON.stringify(value);
+    if (tg?.CloudStorage) {
+        tg.CloudStorage.setItem(key, str, () => {});
+    }
+    try { localStorage.setItem(key, str); } catch (e) {}
 }
 
-// ---------- Рендер баланса и ставки ----------
+// ==================== СОХРАНЕНИЕ ====================
+function saveGame() {
+    cloudSet('slots_v2', {
+        balance,
+        jackpot,
+        history,
+        lastBonusClaim,
+        theme: currentTheme,
+    });
+}
+
+async function loadGame() {
+    const data = await cloudGet('slots_v2', null);
+    if (data) {
+        balance = data.balance ?? START_BALANCE;
+        jackpot = data.jackpot ?? JACKPOT_START;
+        history = data.history ?? [];
+        lastBonusClaim = data.lastBonusClaim ?? 0;
+        currentTheme = data.theme ?? 'classic';
+        applyTheme(currentTheme);
+    }
+}
+
+// ==================== ТЕМА ====================
+function applyTheme(theme) {
+    currentTheme = theme;
+    document.querySelectorAll('.theme-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.theme === theme);
+    });
+    renderPaytable();
+    renderInitialReels();
+}
+
+function renderPaytable() {
+    const t = THEMES[currentTheme];
+    const list = $('paytableList');
+    const sorted = Object.entries(t.payouts).sort((a, b) => b[1] - a[1]);
+    list.innerHTML = sorted.map(([sym, mult]) => `
+        <li><span>${sym}${sym}${sym}</span><b>×${mult}</b></li>
+    `).join('') +
+    `<li><span>2 × ${t.special}</span><b>×2</b></li>` +
+    `<li><span>Любые 2 одинаковых</span><b>×1.5</b></li>`;
+}
+
+function renderInitialReels() {
+    const t = THEMES[currentTheme];
+    strips.forEach(strip => {
+        const sym = t.symbols[Math.floor(Math.random() * t.symbols.length)];
+        strip.innerHTML = `<div class="reel-symbol">${sym}</div>`;
+        strip.style.transform = 'translateY(0)';
+    });
+}
+
+// ==================== UI ====================
 function updateUI() {
-    balanceEl.textContent = balance.toLocaleString('ru-RU');
+    balanceEl.innerHTML = `${balance.toLocaleString('ru-RU')} <span class="coin">🪙</span>`;
+    jackpotEl.textContent = jackpot.toLocaleString('ru-RU');
     betEl.textContent = bet;
     betMinus.disabled = spinning || bet <= MIN_BET;
     betPlus.disabled = spinning || bet >= MAX_BET || bet >= balance;
-    spinBtn.disabled = spinning || balance < bet;
+    spinBtn.disabled = spinning || balance < bet || autoSpinLeft > 0;
+    spinText.textContent = autoSpinLeft > 0 ? `АВТО (${autoSpinLeft})` : 'КРУТИТЬ';
 }
 
-// ---------- Анимация одного барабана ----------
+// ==================== ВЗВЕШЕННЫЙ РАНДОМ ====================
+function randomSymbol() {
+    const t = THEMES[currentTheme];
+    const pool = t.symbols.flatMap(s => Array(t.weights[s]).fill(s));
+    return pool[Math.floor(Math.random() * pool.length)];
+}
+
+// ==================== АНИМАЦИЯ БАРАБАНА ====================
 function spinReel(reelIndex, finalSymbol, duration) {
     return new Promise(resolve => {
         const strip = strips[reelIndex];
-        const symbolHeight = reels[reelIndex].clientHeight;
-
-        // Собираем ленту: 20 случайных + финальный символ
+        const h = reels[reelIndex].clientHeight;
+        const t = THEMES[currentTheme];
         const total = 20;
         const items = [];
         for (let i = 0; i < total; i++) {
-            items.push(i === total - 1 ? finalSymbol : ANIM_SYMBOLS[Math.floor(Math.random() * ANIM_SYMBOLS.length)]);
+            items.push(i === total - 1 ? finalSymbol : t.symbols[Math.floor(Math.random() * t.symbols.length)]);
         }
-
         strip.innerHTML = items.map(s => `<div class="reel-symbol">${s}</div>`).join('');
         strip.style.transition = 'none';
         strip.style.transform = 'translateY(0)';
-
-        // Форсируем reflow
         void strip.offsetHeight;
-
-        // Запускаем анимацию прокрутки
         strip.style.transition = `transform ${duration}ms cubic-bezier(0.15, 0.8, 0.3, 1)`;
-        strip.style.transform = `translateY(-${symbolHeight * (total - 1)}px)`;
+        strip.style.transform = `translateY(-${h * (total - 1)}px)`;
+
+        // Щелчок на каждой "остановке символа"
+        const ticks = 5;
+        for (let i = 1; i <= ticks; i++) {
+            setTimeout(() => sounds.click(), (duration / ticks) * i);
+        }
 
         setTimeout(() => {
+            sounds.reelStop();
             resolve();
         }, duration);
     });
 }
 
-// ---------- Определение выигрыша ----------
-function calculateWin(symbols, currentBet) {
+// ==================== ВЫИГРЫШ ====================
+function calculateWin(symbols) {
+    const t = THEMES[currentTheme];
     const [a, b, c] = symbols;
 
-    // Три одинаковых
     if (a === b && b === c) {
-        return { multiplier: PAYOUTS[a] || 0, type: 'three' };
+        return { multiplier: t.payouts[a] || 0, type: 'three' };
     }
-
-    // Две вишни (классика)
-    const cherries = symbols.filter(s => s === '🍒').length;
-    if (cherries >= 2) {
-        return { multiplier: 2, type: 'cherries' };
+    const specialCount = symbols.filter(s => s === t.special).length;
+    if (specialCount >= 2) {
+        return { multiplier: 2, type: 'special' };
     }
-
-    // Любые два одинаковых
     if (a === b || b === c || a === c) {
         return { multiplier: 1.5, type: 'two' };
     }
-
     return { multiplier: 0, type: 'none' };
 }
 
-// ---------- Основной спин ----------
+// ==================== СПИН ====================
 async function spin() {
-    if (spinning) return;
-    if (balance < bet) {
-        brokeModal.classList.add('show');
-        return;
-    }
-
-    spinning = true;
-    messageEl.textContent = 'Крутим...';
-    messageEl.className = 'message';
-
-    // Списываем ставку
-    balance -= bet;
-    updateUI();
-    saveBalance();
-    haptic('medium');
-
-    // Генерируем результаты
-    const results = [randomSymbol(), randomSymbol(), randomSymbol()];
-
-    // Разная длительность для эффекта "остановки"
-    const durations = [1200, 1600, 2000];
-
-    // Крутим все барабаны параллельно
-    await Promise.all(
-        reels.map((_, i) => spinReel(i, results[i], durations[i]))
-    );
-
-    // Подсветка выигрышных барабанов
-    const win = calculateWin(results, bet);
-
-    if (win.multiplier > 0) {
-        reels.forEach(r => r.classList.add('winning'));
-        setTimeout(() => reels.forEach(r => r.classList.remove('winning')), 2000);
-    }
-
-    // Начисляем выигрыш
-    const winAmount = Math.floor(bet * win.multiplier);
-    if (winAmount > 0) {
-        balance += winAmount;
-        balanceEl.classList.add('bump');
-        setTimeout(() => balanceEl.classList.remove('bump'), 400);
-        haptic('success');
-
-        messageEl.textContent = `🎉 Выигрыш ${winAmount} 🪙 (×${win.multiplier})`;
-        messageEl.className = 'message win';
-    } else {
-        haptic('error');
-        messageEl.textContent = 'Не повезло. Попробуйте ещё!';
-        messageEl.className = 'message lose';
-    }
-
-    saveBalance();
-    spinning = false;
-    updateUI();
-
-    // Проверка на банкротство
-    if (balance < MIN_BET) {
-        setTimeout(() => brokeModal.classList.add('show'), 800);
-    }
-}
-
-// ---------- Обработчики ----------
-spinBtn.addEventListener('click', spin);
-
-betMinus.addEventListener('click', () => {
-    if (spinning) return;
-    bet = Math.max(MIN_BET, bet - BET_STEP);
-    haptic('light');
-    updateUI();
-});
-
-betPlus.addEventListener('click', () => {
-    if (spinning) return;
-    const next = Math.min(MAX_BET, bet + BET_STEP, balance);
-    if (next > bet) {
-        bet = next;
-        haptic('light');
-        updateUI();
-    }
-});
-
-refillBtn.addEventListener('click', () => {
-    balance = START_BALANCE;
-    bet = MIN_BET;
-    saveBalance();
-    updateUI();
-    brokeModal.classList.remove('show');
-    messageEl.textContent = 'Крутите барабаны!';
-    messageEl.className = 'message';
-    haptic('success');
-});
-
-// ---------- Инициализация ----------
-(async function init() {
-    balance = await loadBalance();
-    updateUI();
-
-    // Первичный рендер символов
-    strips.forEach(strip => {
-        strip.innerHTML = `<div class="reel-symbol">${randomSymbol()}</div>`;
-    });
-})();
