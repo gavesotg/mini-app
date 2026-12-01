@@ -1,6 +1,124 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MelodyTube — музыкальный плеер</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app">
+  <!-- ============ САЙДБАР ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-icon">▶</span> MelodyTube
+    </div>
+
+    <nav class="nav">
+      <button class="nav-btn active" data-view="search"><span>🔍</span> Поиск</button>
+      <button class="nav-btn" data-view="saved"><span>❤️</span> Сохранённые</button>
+      <button class="nav-btn" data-view="playlists"><span>📁</span> Плейлисты</button>
+    </nav>
+
+    <div class="sidebar-sep"></div>
+
+    <div class="mini-playlists" id="miniPlaylists"></div>
+
+    <button class="profile-card" id="profileBtn">
+      <div class="avatar" id="profileAvatar">🎧</div>
+      <div class="profile-text">
+        <div class="profile-name" id="profileName">Слушатель</div>
+        <div class="profile-sub">Редактировать профиль</div>
+      </div>
+    </button>
+  </aside>
+
+  <!-- ============ ОСНОВНАЯ ЧАСТЬ ============ -->
+  <main class="main">
+    <header class="topbar">
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input id="searchInput" type="text" placeholder="Исполнитель, трек или настроение…" autocomplete="off">
+      </div>
+      <button class="btn primary" id="searchBtn">Найти</button>
+      <button class="btn ghost" id="queueToggle" title="Очередь">≡</button>
+    </header>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+
+<!-- ============ ПАНЕЛЬ ОЧЕРЕДИ ============ -->
+<aside class="queue-panel" id="queuePanel">
+  <div class="queue-head">
+    <h3>Очередь</h3>
+    <button class="icon-btn" id="queueClose">✕</button>
+  </div>
+  <div class="queue-list" id="queueList"></div>
+</aside>
+
+<!-- ============ ПЛЕЕР ============ -->
+<div class="player">
+  <div class="np-left">
+    <div class="np-thumb" id="npThumb"></div>
+    <div class="np-meta">
+      <div class="np-title" id="npTitle">Ничего не играет</div>
+      <div class="np-artist" id="npArtist">Выберите трек</div>
+    </div>
+    <button class="icon-btn like-btn" id="likeBtn" title="Сохранить">♡</button>
+  </div>
+
+  <div class="np-center">
+    <div class="controls">
+      <button class="ctrl" id="prevBtn" title="Назад">⏮</button>
+      <button class="ctrl play" id="playBtn" title="Играть">▶</button>
+      <button class="ctrl" id="nextBtn" title="Вперёд">⏭</button>
+    </div>
+    <div class="progress-row">
+      <span class="time" id="curTime">0:00</span>
+      <input type="range" id="seek" min="0" max="1000" value="0" step="1">
+      <span class="time" id="durTime">0:00</span>
+    </div>
+  </div>
+
+  <div class="np-right">
+    <span class="vol-icon">🔊</span>
+    <input type="range" id="volume" min="0" max="100" value="70">
+  </div>
+</div>
+
+<!-- ============ МОДАЛКА ПРОФИЛЯ ============ -->
+<div class="modal-backdrop" id="profileModal">
+  <div class="modal">
+    <h3>Редактировать профиль</h3>
+
+    <label class="field">
+      <span>Отображаемое имя</span>
+      <input id="pfName" type="text" maxlength="24" placeholder="Ваше имя">
+    </label>
+
+    <span class="field-label">Аватар</span>
+    <div class="emoji-grid" id="emojiGrid"></div>
+
+    <span class="field-label">Цвет профиля</span>
+    <div class="color-grid" id="colorGrid"></div>
+
+    <div class="modal-actions">
+      <button class="btn ghost" id="pfCancel">Отмена</button>
+      <button class="btn primary" id="pfSave">Сохранить</button>
+    </div>
+  </div>
+</div>
+
+<!-- Скрытый контейнер для YouTube IFrame API -->
+<div id="ytHolder"><div id="ytplayer"></div></div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script src="app.js"></script>
+</body>
+</html><!DOCTYPE html>
+<html lang="ru">
+<head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>🎵 Music</title>
