@@ -1,6 +1,5 @@
 const tg = window.Telegram?.WebApp;
 
-// Инициализация Telegram
 if (tg) {
     tg.ready();
     tg.expand();
@@ -9,243 +8,252 @@ if (tg) {
 }
 
 // ---------- Константы ----------
-const EMOJIS = ['🐶', '🐱', '🐭', '🐹', '🐰', '🦊', '🐻', '🐼'];
-const FLIP_DELAY = 700;      // мс — задержка до скрытия карт
-const MISMATCH_DELAY = 900;  // мс — задержка при несовпадении
+const SYMBOLS = ['7️⃣', '💎', '🔔', '🍒', '🍋', '🍇'];
+// Веса вероятности (больше — чаще выпадает)
+const WEIGHTS = { '7️⃣': 2, '💎': 4, '🔔': 8, '🍒': 15, '🍋': 20, '🍇': 25 };
+const WEIGHTED_POOL = SYMBOLS.flatMap(s => Array(WEIGHTS[s]).fill(s));
 
-// ---------- Состояние игры ----------
-let deck = [];          // массив объектов {emoji, id}
-let flippedCards = [];  // открытые сейчас карты (максимум 2)
-let matchedCount = 0;
-let moves = 0;
-let timerInterval = null;
-let seconds = 0;
-let started = false;
-let lock = false;       // блокировка кликов во время анимации
-let bestScore = null;
+const PAYOUTS = {
+    '7️⃣': 50,
+    '💎': 20,
+    '🔔': 10,
+    '🍒': 5,
+    '🍋': 4,
+    '🍇': 3,
+};
+
+const START_BALANCE = 1000;
+const MIN_BET = 10;
+const MAX_BET = 500;
+const BET_STEP = 10;
+
+// Символы для анимации (случайные подмешиваются во время вращения)
+const ANIM_SYMBOLS = SYMBOLS;
+
+// ---------- Состояние ----------
+let balance = START_BALANCE;
+let bet = MIN_BET;
+let spinning = false;
+let reelResults = [0, 0, 0];
 
 // ---------- DOM ----------
-const board = document.getElementById('board');
-const movesEl = document.getElementById('moves');
-const timerEl = document.getElementById('timer');
-const bestEl = document.getElementById('best');
-const restartBtn = document.getElementById('restartBtn');
-const winModal = document.getElementById('winModal');
-const winStats = document.getElementById('winStats');
-const playAgainBtn = document.getElementById('playAgainBtn');
+const balanceEl = document.getElementById('balance');
+const betEl = document.getElementById('bet');
+const spinBtn = document.getElementById('spinBtn');
+const spinText = document.getElementById('spinText');
+const betMinus = document.getElementById('betMinus');
+const betPlus = document.getElementById('betPlus');
+const messageEl = document.getElementById('message');
+const brokeModal = document.getElementById('brokeModal');
+const refillBtn = document.getElementById('refillBtn');
+
+const reels = [
+    document.getElementById('reel0'),
+    document.getElementById('reel1'),
+    document.getElementById('reel2'),
+];
+const strips = reels.map(r => r.querySelector('.reel-strip'));
 
 // ---------- Хаптика ----------
 function haptic(type = 'light') {
     if (!tg?.HapticFeedback) return;
-    if (type === 'success') {
-        tg.HapticFeedback.notificationOccurred('success');
-    } else if (type === 'error') {
-        tg.HapticFeedback.notificationOccurred('warning');
-    } else {
-        tg.HapticFeedback.impactOccurred(type);
-    }
+    if (type === 'success') tg.HapticFeedback.notificationOccurred('success');
+    else if (type === 'error') tg.HapticFeedback.notificationOccurred('error');
+    else tg.HapticFeedback.impactOccurred(type);
 }
 
-// ---------- Рекорд через CloudStorage ----------
-function loadBest() {
+// ---------- Сохранение баланса (CloudStorage + localStorage) ----------
+function saveBalance() {
+    const data = String(balance);
     if (tg?.CloudStorage) {
-        tg.CloudStorage.getItem('memory_best', (err, value) => {
-            if (!err && value) {
-                bestScore = JSON.parse(value);
-                renderBest();
-            } else {
-                // fallback на localStorage
-                const local = localStorage.getItem('memory_best');
-                if (local) {
-                    bestScore = JSON.parse(local);
-                    renderBest();
-                }
-            }
-        });
-    } else {
-        const local = localStorage.getItem('memory_best');
-        if (local) {
-            bestScore = JSON.parse(local);
-            renderBest();
+        tg.CloudStorage.setItem('slots_balance', data, () => {});
+    }
+    try { localStorage.setItem('slots_balance', data); } catch (e) {}
+}
+
+function loadBalance() {
+    return new Promise(resolve => {
+        if (tg?.CloudStorage) {
+            tg.CloudStorage.getItem('slots_balance', (err, value) => {
+                if (!err && value && !isNaN(+value)) return resolve(+value);
+                const local = localStorage.getItem('slots_balance');
+                resolve(local && !isNaN(+local) ? +local : START_BALANCE);
+            });
+        } else {
+            const local = localStorage.getItem('slots_balance');
+            resolve(local && !isNaN(+local) ? +local : START_BALANCE);
         }
-    }
-}
-
-function saveBest(score) {
-    const data = JSON.stringify(score);
-    if (tg?.CloudStorage) {
-        tg.CloudStorage.setItem('memory_best', data, () => {});
-    }
-    try { localStorage.setItem('memory_best', data); } catch (e) {}
-}
-
-function renderBest() {
-    if (!bestScore) {
-        bestEl.textContent = '—';
-    } else {
-        bestEl.textContent = `${bestScore.moves}х / ${formatTime(bestScore.time)}`;
-    }
-}
-
-// ---------- Таймер ----------
-function formatTime(sec) {
-    const m = Math.floor(sec / 60);
-    const s = sec % 60;
-    return `${m}:${s.toString().padStart(2, '0')}`;
-}
-
-function startTimer() {
-    if (started) return;
-    started = true;
-    timerInterval = setInterval(() => {
-        seconds++;
-        timerEl.textContent = formatTime(seconds);
-    }, 1000);
-}
-
-function stopTimer() {
-    clearInterval(timerInterval);
-    timerInterval = null;
-}
-
-// ---------- Создание колоды ----------
-function createDeck() {
-    const cards = [];
-    EMOJIS.forEach((emoji, i) => {
-        cards.push({ emoji, pairId: i });
-        cards.push({ emoji, pairId: i });
-    });
-    // Тасование Фишера-Йетса
-    for (let i = cards.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [cards[i], cards[j]] = [cards[j], cards[i]];
-    }
-    return cards;
-}
-
-// ---------- Рендер поля ----------
-function renderBoard() {
-    board.innerHTML = '';
-    deck.forEach((card, index) => {
-        const el = document.createElement('div');
-        el.className = 'card';
-        el.dataset.index = index;
-        el.innerHTML = `
-            <div class="card-inner">
-                <div class="card-front"></div>
-                <div class="card-back">${card.emoji}</div>
-            </div>
-        `;
-        el.addEventListener('click', () => onCardClick(index, el));
-        board.appendChild(el);
     });
 }
 
-// ---------- Логика клика ----------
-function onCardClick(index, el) {
-    if (lock) return;
-    if (el.classList.contains('flipped') || el.classList.contains('matched')) return;
-
-    startTimer();
-    haptic('light');
-
-    el.classList.add('flipped');
-    flippedCards.push({ index, el });
-
-    if (flippedCards.length === 2) {
-        moves++;
-        movesEl.textContent = moves;
-        checkMatch();
-    }
+// ---------- Взвешенный случайный символ ----------
+function randomSymbol() {
+    return WEIGHTED_POOL[Math.floor(Math.random() * WEIGHTED_POOL.length)];
 }
 
-function checkMatch() {
-    lock = true;
-    const [a, b] = flippedCards;
-    const cardA = deck[a.index];
-    const cardB = deck[b.index];
+// ---------- Рендер баланса и ставки ----------
+function updateUI() {
+    balanceEl.textContent = balance.toLocaleString('ru-RU');
+    betEl.textContent = bet;
+    betMinus.disabled = spinning || bet <= MIN_BET;
+    betPlus.disabled = spinning || bet >= MAX_BET || bet >= balance;
+    spinBtn.disabled = spinning || balance < bet;
+}
 
-    if (cardA.pairId === cardB.pairId) {
-        // Совпадение
+// ---------- Анимация одного барабана ----------
+function spinReel(reelIndex, finalSymbol, duration) {
+    return new Promise(resolve => {
+        const strip = strips[reelIndex];
+        const symbolHeight = reels[reelIndex].clientHeight;
+
+        // Собираем ленту: 20 случайных + финальный символ
+        const total = 20;
+        const items = [];
+        for (let i = 0; i < total; i++) {
+            items.push(i === total - 1 ? finalSymbol : ANIM_SYMBOLS[Math.floor(Math.random() * ANIM_SYMBOLS.length)]);
+        }
+
+        strip.innerHTML = items.map(s => `<div class="reel-symbol">${s}</div>`).join('');
+        strip.style.transition = 'none';
+        strip.style.transform = 'translateY(0)';
+
+        // Форсируем reflow
+        void strip.offsetHeight;
+
+        // Запускаем анимацию прокрутки
+        strip.style.transition = `transform ${duration}ms cubic-bezier(0.15, 0.8, 0.3, 1)`;
+        strip.style.transform = `translateY(-${symbolHeight * (total - 1)}px)`;
+
         setTimeout(() => {
-            a.el.classList.add('matched');
-            b.el.classList.add('matched');
-            matchedCount++;
-            haptic('success');
-            flippedCards = [];
-            lock = false;
+            resolve();
+        }, duration);
+    });
+}
 
-            if (matchedCount === EMOJIS.length) {
-                win();
-            }
-        }, FLIP_DELAY);
+// ---------- Определение выигрыша ----------
+function calculateWin(symbols, currentBet) {
+    const [a, b, c] = symbols;
+
+    // Три одинаковых
+    if (a === b && b === c) {
+        return { multiplier: PAYOUTS[a] || 0, type: 'three' };
+    }
+
+    // Две вишни (классика)
+    const cherries = symbols.filter(s => s === '🍒').length;
+    if (cherries >= 2) {
+        return { multiplier: 2, type: 'cherries' };
+    }
+
+    // Любые два одинаковых
+    if (a === b || b === c || a === c) {
+        return { multiplier: 1.5, type: 'two' };
+    }
+
+    return { multiplier: 0, type: 'none' };
+}
+
+// ---------- Основной спин ----------
+async function spin() {
+    if (spinning) return;
+    if (balance < bet) {
+        brokeModal.classList.add('show');
+        return;
+    }
+
+    spinning = true;
+    messageEl.textContent = 'Крутим...';
+    messageEl.className = 'message';
+
+    // Списываем ставку
+    balance -= bet;
+    updateUI();
+    saveBalance();
+    haptic('medium');
+
+    // Генерируем результаты
+    const results = [randomSymbol(), randomSymbol(), randomSymbol()];
+
+    // Разная длительность для эффекта "остановки"
+    const durations = [1200, 1600, 2000];
+
+    // Крутим все барабаны параллельно
+    await Promise.all(
+        reels.map((_, i) => spinReel(i, results[i], durations[i]))
+    );
+
+    // Подсветка выигрышных барабанов
+    const win = calculateWin(results, bet);
+
+    if (win.multiplier > 0) {
+        reels.forEach(r => r.classList.add('winning'));
+        setTimeout(() => reels.forEach(r => r.classList.remove('winning')), 2000);
+    }
+
+    // Начисляем выигрыш
+    const winAmount = Math.floor(bet * win.multiplier);
+    if (winAmount > 0) {
+        balance += winAmount;
+        balanceEl.classList.add('bump');
+        setTimeout(() => balanceEl.classList.remove('bump'), 400);
+        haptic('success');
+
+        messageEl.textContent = `🎉 Выигрыш ${winAmount} 🪙 (×${win.multiplier})`;
+        messageEl.className = 'message win';
     } else {
-        // Несовпадение
         haptic('error');
-        setTimeout(() => {
-            a.el.classList.remove('flipped');
-            b.el.classList.remove('flipped');
-            flippedCards = [];
-            lock = false;
-        }, MISMATCH_DELAY);
-    }
-}
-
-// ---------- Победа ----------
-function win() {
-    stopTimer();
-    haptic('success');
-
-    const isNewRecord = !bestScore ||
-        moves < bestScore.moves ||
-        (moves === bestScore.moves && seconds < bestScore.time);
-
-    if (isNewRecord) {
-        bestScore = { moves, time: seconds };
-        saveBest(bestScore);
-        renderBest();
+        messageEl.textContent = 'Не повезло. Попробуйте ещё!';
+        messageEl.className = 'message lose';
     }
 
-    winStats.innerHTML = `
-        Ходов: <b>${moves}</b><br>
-        Время: <b>${formatTime(seconds)}</b>
-        ${isNewRecord ? '<br>🏆 <b>Новый рекорд!</b>' : ''}
-    `;
+    saveBalance();
+    spinning = false;
+    updateUI();
 
-    setTimeout(() => {
-        winModal.classList.add('show');
-    }, 400);
-}
-
-// ---------- Новая игра ----------
-function newGame() {
-    stopTimer();
-    seconds = 0;
-    moves = 0;
-    matchedCount = 0;
-    flippedCards = [];
-    started = false;
-    lock = false;
-
-    movesEl.textContent = '0';
-    timerEl.textContent = '0:00';
-    winModal.classList.remove('show');
-
-    deck = createDeck();
-    renderBoard();
+    // Проверка на банкротство
+    if (balance < MIN_BET) {
+        setTimeout(() => brokeModal.classList.add('show'), 800);
+    }
 }
 
 // ---------- Обработчики ----------
-restartBtn.addEventListener('click', () => {
-    haptic('medium');
-    newGame();
+spinBtn.addEventListener('click', spin);
+
+betMinus.addEventListener('click', () => {
+    if (spinning) return;
+    bet = Math.max(MIN_BET, bet - BET_STEP);
+    haptic('light');
+    updateUI();
 });
 
-playAgainBtn.addEventListener('click', () => {
-    haptic('medium');
-    newGame();
+betPlus.addEventListener('click', () => {
+    if (spinning) return;
+    const next = Math.min(MAX_BET, bet + BET_STEP, balance);
+    if (next > bet) {
+        bet = next;
+        haptic('light');
+        updateUI();
+    }
 });
 
-// ---------- Старт ----------
-loadBest();
-newGame();
+refillBtn.addEventListener('click', () => {
+    balance = START_BALANCE;
+    bet = MIN_BET;
+    saveBalance();
+    updateUI();
+    brokeModal.classList.remove('show');
+    messageEl.textContent = 'Крутите барабаны!';
+    messageEl.className = 'message';
+    haptic('success');
+});
+
+// ---------- Инициализация ----------
+(async function init() {
+    balance = await loadBalance();
+    updateUI();
+
+    // Первичный рендер символов
+    strips.forEach(strip => {
+        strip.innerHTML = `<div class="reel-symbol">${randomSymbol()}</div>`;
+    });
+})();
