@@ -1,4 +1,230 @@
+/* ========= Telegram WebApp ========= */
 const tg = window.Telegram?.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  try {
+    tg.setHeaderColor('#0f0f0f');
+    tg.setBackgroundColor('#0f0f0f');
+  } catch (e) {}
+}
+
+/* ========= API key ========= */
+let API_KEY =
+  window.MUSIC_CONFIG?.YOUTUBE_API_KEY ||
+  localStorage.getItem('yt_api_key') ||
+  '';
+
+/* ========= Состояние ========= */
+let player = null;
+let playerReady = false;
+let queue = [];
+let currentIndex = -1;
+let isPlaying = false;
+
+/* ========= DOM ========= */
+const $ = (id) => document.getElementById(id);
+const searchInput = $('searchInput');
+const searchBtn = $('searchBtn');
+const resultsEl = $('results');
+const nowPlaying = $('nowPlaying');
+const playBtn = $('playBtn');
+const prevBtn = $('prevBtn');
+const nextBtn = $('nextBtn');
+const progress = $('progress');
+const currentTimeEl = $('currentTime');
+const durationEl = $('duration');
+const playerControls = $('playerControls');
+
+/* ========= YouTube IFrame API ========= */
+function loadYouTubeAPI() {
+  if (window.YT && window.YT.Player) {
+    window.onYouTubeIframeAPIReady();
+    return;
+  }
+  const tag = document.createElement('script');
+  tag.src = 'https://www.youtube.com/iframe_api';
+  document.head.appendChild(tag);
+}
+
+window.onYouTubeIframeAPIReady = function () {
+  player = new YT.Player('ytPlayer', {
+    height: '1',
+    width: '1',
+    playerVars: {
+      autoplay: 0,
+      controls: 0,
+      disablekb: 1,
+      fs: 0,
+      modestbranding: 1,
+      playsinline: 1,
+      origin: window.location.origin,
+    },
+    events: {
+      onReady: () => { playerReady = true; },
+      onStateChange: onPlayerStateChange,
+      onError: (e) => console.error('YT error', e.data),
+    },
+  });
+};
+
+function onPlayerStateChange(event) {
+  if (event.data === YT.PlayerState.PLAYING) {
+    isPlaying = true;
+    playBtn.textContent = '⏸️';
+    updateProgressLoop();
+  } else if (event.data === YT.PlayerState.PAUSED) {
+    isPlaying = false;
+    playBtn.textContent = '▶️';
+  } else if (event.data === YT.PlayerState.ENDED) {
+    playNext();
+  }
+}
+
+/* ========= Поиск ========= */
+async function search(query) {
+  if (!API_KEY) return promptForApiKey();
+  if (!query.trim()) return;
+
+  resultsEl.innerHTML = '<div class="loading">Поиск...</div>';
+
+  try {
+    const url =
+      'https://www.googleapis.com/youtube/v3/search' +
+      `?part=snippet&maxResults=25&type=video&q=${encodeURIComponent(query)}` +
+      `&key=${encodeURIComponent(API_KEY)}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (data.error) {
+      resultsEl.innerHTML = `<div class="error">Ошибка API: ${escapeHtml(data.error.message)}</div>`;
+      return;
+    }
+    renderResults(data.items || []);
+  } catch (e) {
+    resultsEl.innerHTML = `<div class="error">Ошибка сети: ${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderResults(items) {
+  resultsEl.innerHTML = '';
+  if (!items.length) {
+    resultsEl.innerHTML = '<div class="empty">Ничего не найдено</div>';
+    return;
+  }
+
+  items.forEach((item, idx) => {
+    const v = item.id.videoId;
+    if (!v) return;
+    const s = item.snippet;
+    const thumb = s.thumbnails.medium?.url || s.thumbnails.default?.url;
+
+    const el = document.createElement('div');
+    el.className = 'result-item';
+    el.innerHTML = `
+      <img src="${thumb}" alt="" loading="lazy">
+      <div class="info">
+        <div class="title">${escapeHtml(s.title)}</div>
+        <div class="channel">${escapeHtml(s.channelTitle)}</div>
+      </div>`;
+    el.onclick = () => {
+      queue = items
+        .filter((it) => it.id.videoId)
+        .map((it) => ({
+          videoId: it.id.videoId,
+          title: it.snippet.title,
+          channel: it.snippet.channelTitle,
+        }));
+      currentIndex = idx;
+      playCurrent();
+    };
+    resultsEl.appendChild(el);
+  });
+}
+
+/* ========= Управление воспроизведением ========= */
+function playCurrent() {
+  if (currentIndex < 0 || currentIndex >= queue.length) return;
+  if (!playerReady) return setTimeout(playCurrent, 300);
+
+  const track = queue[currentIndex];
+  player.loadVideoById(track.videoId);
+  nowPlaying.textContent = `${track.title} — ${track.channel}`;
+  playerControls.classList.add('active');
+  updateProgressLoop();
+}
+
+function playNext() {
+  if (currentIndex < queue.length - 1) {
+    currentIndex++;
+    playCurrent();
+  }
+}
+
+function playPrev() {
+  if (currentIndex > 0) {
+    currentIndex--;
+    playCurrent();
+  }
+}
+
+function togglePlay() {
+  if (!playerReady) return;
+  isPlaying ? player.pauseVideo() : player.playVideo();
+}
+
+/* ========= Прогресс ========= */
+let progressInterval = null;
+function updateProgressLoop() {
+  if (progressInterval) clearInterval(progressInterval);
+  progressInterval = setInterval(() => {
+    if (!playerReady || !player) return;
+    const cur = player.getCurrentTime() || 0;
+    const dur = player.getDuration() || 0;
+    if (dur > 0) {
+      progress.value = (cur / dur) * 100;
+      currentTimeEl.textContent = fmtTime(cur);
+      durationEl.textContent = fmtTime(dur);
+    }
+  }, 500);
+}
+
+function fmtTime(sec) {
+  sec = Math.floor(sec);
+  return `${Math.floor(sec / 60)}:${(sec % 60).toString().padStart(2, '0')}`;
+}
+
+progress.addEventListener('input', () => {
+  if (!playerReady) return;
+  const dur = player.getDuration() || 0;
+  player.seekTo((progress.value / 100) * dur, true);
+});
+
+/* ========= API key prompt ========= */
+function promptForApiKey() {
+  const key = prompt('Введите ваш YouTube Data API v3 ключ:');
+  if (key && key.trim()) {
+    API_KEY = key.trim();
+    localStorage.setItem('yt_api_key', API_KEY);
+    tg?.showAlert?.('Ключ сохранён');
+  }
+}
+
+/* ========= Utils ========= */
+function escapeHtml(s = '') {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/* ========= Listeners ========= */
+searchBtn.onclick = () => search(searchInput.value);
+searchInput.addEventListener('keydown', (e) => e.key === 'Enter' && search(searchInput.value));
+playBtn.onclick = togglePlay;
+nextBtn.onclick = playNext;
+prevBtn.onclick = playPrev;
+
+/* ========= Init ========= */
+loadYouTubeAPI();
+if (!API_KEY) setTimeout(promptForApiKey, 800);const tg = window.Telegram?.WebApp;
 
 if (tg) {
     tg.ready();
