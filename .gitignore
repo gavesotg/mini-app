@@ -1,0 +1,17 @@
+# Секретный конфиг с API-ключом
+config.js
+
+# Env / секреты
+.env
+.env.*
+*.local
+
+# Зависимости
+node_modules/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.log
