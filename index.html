@@ -3,39 +3,76 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
-    <title>Memory</title>
+    <title>Слоты 🎰</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <div class="app">
-        <header class="header">
-            <div class="stat">
-                <span class="stat-label">Ходы</span>
-                <span class="stat-value" id="moves">0</span>
-            </div>
-            <div class="stat">
-                <span class="stat-label">Время</span>
-                <span class="stat-value" id="timer">0:00</span>
-            </div>
-            <div class="stat">
-                <span class="stat-label">Рекорд</span>
-                <span class="stat-value" id="best">—</span>
-            </div>
-        </header>
+        <!-- Баланс -->
+        <div class="balance-card">
+            <span class="balance-label">Баланс</span>
+            <span class="balance-value" id="balance">1000</span>
+            <span class="balance-coin">🪙</span>
+        </div>
 
-        <div class="board" id="board"></div>
+        <!-- Барабаны -->
+        <div class="machine">
+            <div class="reels">
+                <div class="reel" id="reel0">
+                    <div class="reel-strip"></div>
+                </div>
+                <div class="reel" id="reel1">
+                    <div class="reel-strip"></div>
+                </div>
+                <div class="reel" id="reel2">
+                    <div class="reel-strip"></div>
+                </div>
+            </div>
+            <div class="win-line"></div>
+        </div>
 
-        <button class="btn" id="restartBtn">🔄 Новая игра</button>
+        <!-- Результат -->
+        <div class="message" id="message">Крутите барабаны!</div>
+
+        <!-- Ставка -->
+        <div class="bet-controls">
+            <button class="bet-btn" id="betMinus">−</button>
+            <div class="bet-display">
+                <span class="bet-label">Ставка</span>
+                <span class="bet-value" id="bet">10</span>
+            </div>
+            <button class="bet-btn" id="betPlus">+</button>
+        </div>
+
+        <!-- Кнопки -->
+        <button class="spin-btn" id="spinBtn">
+            <span id="spinText">КРУТИТЬ</span>
+        </button>
+
+        <!-- Таблица выплат -->
+        <details class="paytable">
+            <summary>💰 Таблица выплат</summary>
+            <ul>
+                <li><span>7️⃣7️⃣7️⃣</span><b>×50</b></li>
+                <li><span>💎💎💎</span><b>×20</b></li>
+                <li><span>🔔🔔🔔</span><b>×10</b></li>
+                <li><span>🍒🍒🍒</span><b>×5</b></li>
+                <li><span>🍋🍋🍋</span><b>×4</b></li>
+                <li><span>🍇🍇🍇</span><b>×3</b></li>
+                <li><span>Любые 2 одинаковых</span><b>×1.5</b></li>
+                <li><span>Любая 🍒 + ещё 🍒</span><b>×2</b></li>
+            </ul>
+        </details>
     </div>
 
-    <!-- Модалка победы -->
-    <div class="modal" id="winModal">
+    <!-- Модалка "нет монет" -->
+    <div class="modal" id="brokeModal">
         <div class="modal-content">
-            <div class="modal-emoji">🎉</div>
-            <h2>Победа!</h2>
-            <p id="winStats"></p>
-            <button class="btn" id="playAgainBtn">Играть снова</button>
+            <div class="modal-emoji">😢</div>
+            <h2>Монеты закончились</h2>
+            <p>Мы начислим вам 1000 бесплатных монет</p>
+            <button class="spin-btn" id="refillBtn">Получить 🪙</button>
         </div>
     </div>
 
