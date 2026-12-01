@@ -8,73 +8,128 @@
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+    <div class="bg-orbs">
+        <span class="orb orb1"></span>
+        <span class="orb orb2"></span>
+        <span class="orb orb3"></span>
+    </div>
+
     <div class="app">
-        <!-- Баланс -->
-        <div class="balance-card">
-            <span class="balance-label">Баланс</span>
-            <span class="balance-value" id="balance">1000</span>
-            <span class="balance-coin">🪙</span>
+        <!-- Баланс + джекпот -->
+        <div class="glass top-bar">
+            <div class="stat-block">
+                <span class="stat-label">Баланс</span>
+                <span class="stat-value" id="balance">1000 <span class="coin">🪙</span></span>
+            </div>
+            <div class="stat-block jackpot-block">
+                <span class="stat-label">Джекпот</span>
+                <span class="stat-value jackpot" id="jackpot">10 000</span>
+            </div>
+        </div>
+
+        <!-- Переключатель тем -->
+        <div class="glass theme-switcher">
+            <button class="theme-btn active" data-theme="classic">🍒</button>
+            <button class="theme-btn" data-theme="egypt">🏺</button>
+            <button class="theme-btn" data-theme="space">🚀</button>
         </div>
 
         <!-- Барабаны -->
-        <div class="machine">
+        <div class="glass machine">
             <div class="reels">
-                <div class="reel" id="reel0">
-                    <div class="reel-strip"></div>
-                </div>
-                <div class="reel" id="reel1">
-                    <div class="reel-strip"></div>
-                </div>
-                <div class="reel" id="reel2">
-                    <div class="reel-strip"></div>
-                </div>
+                <div class="reel"><div class="reel-strip"></div></div>
+                <div class="reel"><div class="reel-strip"></div></div>
+                <div class="reel"><div class="reel-strip"></div></div>
             </div>
             <div class="win-line"></div>
+            <div class="machine-shine"></div>
         </div>
 
-        <!-- Результат -->
-        <div class="message" id="message">Крутите барабаны!</div>
+        <!-- Сообщение -->
+        <div class="glass message" id="message">Крутите барабаны!</div>
 
-        <!-- Ставка -->
-        <div class="bet-controls">
-            <button class="bet-btn" id="betMinus">−</button>
-            <div class="bet-display">
-                <span class="bet-label">Ставка</span>
-                <span class="bet-value" id="bet">10</span>
+        <!-- Управление -->
+        <div class="glass controls">
+            <div class="bet-row">
+                <button class="glass-btn round" id="betMinus">−</button>
+                <div class="bet-display">
+                    <span class="bet-label">Ставка</span>
+                    <span class="bet-value" id="bet">10</span>
+                </div>
+                <button class="glass-btn round" id="betPlus">+</button>
             </div>
-            <button class="bet-btn" id="betPlus">+</button>
+
+            <div class="auto-row">
+                <button class="glass-btn small" data-auto="5">×5</button>
+                <button class="glass-btn small" data-auto="10">×10</button>
+                <button class="glass-btn small" data-auto="25">×25</button>
+            </div>
+
+            <button class="spin-btn" id="spinBtn">
+                <span id="spinText">КРУТИТЬ</span>
+            </button>
         </div>
 
-        <!-- Кнопки -->
-        <button class="spin-btn" id="spinBtn">
-            <span id="spinText">КРУТИТЬ</span>
-        </button>
+        <!-- Кнопки доп. функций -->
+        <div class="action-row">
+            <button class="glass-btn action" id="bonusBtn">
+                🎁 Бонус
+            </button>
+            <button class="glass-btn action" id="historyBtn">
+                📜 История
+            </button>
+            <button class="glass-btn action" id="leadersBtn">
+                🏆 Топ
+            </button>
+        </div>
 
         <!-- Таблица выплат -->
-        <details class="paytable">
+        <details class="glass paytable">
             <summary>💰 Таблица выплат</summary>
-            <ul>
-                <li><span>7️⃣7️⃣7️⃣</span><b>×50</b></li>
-                <li><span>💎💎💎</span><b>×20</b></li>
-                <li><span>🔔🔔🔔</span><b>×10</b></li>
-                <li><span>🍒🍒🍒</span><b>×5</b></li>
-                <li><span>🍋🍋🍋</span><b>×4</b></li>
-                <li><span>🍇🍇🍇</span><b>×3</b></li>
-                <li><span>Любые 2 одинаковых</span><b>×1.5</b></li>
-                <li><span>Любая 🍒 + ещё 🍒</span><b>×2</b></li>
-            </ul>
+            <ul id="paytableList"></ul>
         </details>
     </div>
 
     <!-- Модалка "нет монет" -->
     <div class="modal" id="brokeModal">
-        <div class="modal-content">
+        <div class="glass modal-content">
             <div class="modal-emoji">😢</div>
             <h2>Монеты закончились</h2>
-            <p>Мы начислим вам 1000 бесплатных монет</p>
+            <p>Получите 1000 бесплатных монет</p>
             <button class="spin-btn" id="refillBtn">Получить 🪙</button>
         </div>
     </div>
+
+    <!-- Модалка истории -->
+    <div class="modal" id="historyModal">
+        <div class="glass modal-content">
+            <h2>📜 История спинов</h2>
+            <div id="historyList" class="history-list"></div>
+            <button class="glass-btn action" data-close="historyModal">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Модалка лидерборда -->
+    <div class="modal" id="leadersModal">
+        <div class="glass modal-content">
+            <h2>🏆 Таблица лидеров</h2>
+            <div id="leadersList" class="history-list"></div>
+            <button class="glass-btn action" data-close="leadersModal">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Модалка бонуса -->
+    <div class="modal" id="bonusModal">
+        <div class="glass modal-content">
+            <div class="modal-emoji">🎁</div>
+            <h2>Ежедневный бонус</h2>
+            <p id="bonusText">Заберите +500 монет!</p>
+            <button class="spin-btn" id="claimBonusBtn">Забрать</button>
+            <button class="glass-btn action" data-close="bonusModal">Позже</button>
+        </div>
+    </div>
+
+    <canvas id="confetti"></canvas>
 
     <script src="app.js"></script>
 </body>
